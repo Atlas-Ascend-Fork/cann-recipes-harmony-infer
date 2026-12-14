@@ -19,8 +19,8 @@ run_command() {
     local cmd="$*"
     echo "Executing command: $cmd"
 
-    output=$("$@" 2>&1)
-    local exit_code=$?
+    local exit_code=0
+    output=$("$@" 2>&1) || exit_code=$?
     if [ $exit_code -ne 0 ]; then
         echo -e "\nCommand execution failed!"
         echo -e "\nFailed command: $cmd"
