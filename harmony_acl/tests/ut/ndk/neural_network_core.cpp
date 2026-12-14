@@ -336,7 +336,7 @@ OH_NNExecutor* OH_NNExecutor_Construct(OH_NNCompilation* compilation)
 
 void OH_NNExecutor_Destroy(OH_NNExecutor** executor)
 {
-    std::unique_lock<std::mutex>(runMutex);
+    std::unique_lock<std::mutex> lock(runMutex);
     if (executor != nullptr && *executor != nullptr) {
         NNExecutor* nnExecutor = reinterpret_cast<NNExecutor*>(*executor);
         delete nnExecutor;
@@ -409,13 +409,13 @@ OH_NN_ReturnCode OH_NNExecutor_RunSync(OH_NNExecutor* executor, NN_Tensor* input
 
 static void onRunDoneFunc(OH_NNExecutor* executor, void* userData)
 {
-    std::unique_lock<std::mutex>(runMutex);
+    std::unique_lock<std::mutex> lock(runMutex);
     GetType<NNExecutor>(executor)->onRunDone(userData, OH_NN_SUCCESS, nullptr, 0);
 }
 
 static void onServiceDiedFunc(OH_NNExecutor* executor, void* userData)
 {
-    std::unique_lock<std::mutex>(runMutex);
+    std::unique_lock<std::mutex> lock(runMutex);
     GetType<NNExecutor>(executor)->onServiceDied(userData);
 }
 
