@@ -203,16 +203,26 @@ aclError aclmdlLoadFromModel(const aclmdlModel *model, const aclmdlConfigHandle 
     return gACLManager->LoadModel(compilation, modelId);
 }
 
+static aclError BuildAndLoadCompilation(OH_NNCompilation *compilation, uint32_t *modelId)
+{
+    ACL_EXPECT_TRUE_R_WITH_LOG(compilation != nullptr, ACL_ERROR_INVALID_PARAM, "construct compilation failed");
+    auto ret = HIAI_NDK_NNCompilation_Build(compilation);
+    if (ret != OH_NN_SUCCESS) {
+        ACL_LOGE("build model failed");
+        HIAI_NDK_NNCompilation_Destroy(&compilation);
+        return ACL_ERROR_INVALID_PARAM;
+    }
+    auto aclRet = gACLManager->LoadModel(compilation, modelId);
+    HIAI_NDK_NNCompilation_Destroy(&compilation);
+    return aclRet;
+}
+
 aclError aclmdlLoadFromFile(const char *modelPath, uint32_t *modelId)
 {
     ACL_EXPECT_TRUE_R_WITH_LOG(gACLManager != nullptr, ACL_ERROR_INVALID_PARAM, "not init aclmanager");
     ACL_EXPECT_TRUE_R_WITH_LOG(modelPath != nullptr , ACL_ERROR_INVALID_PARAM, "the model path is nullptr");
     OH_NNCompilation *compilation = HIAI_NDK_NNCompilation_ConstructWithOfflineModelFile(modelPath);
-    auto ret = HIAI_NDK_NNCompilation_Build(compilation);
-    ACL_EXPECT_TRUE_R_WITH_LOG(ret != ACL_ERROR_FAILURE, ACL_ERROR_INVALID_PARAM, "build model failed");
-    auto aclRet = gACLManager->LoadModel(compilation, modelId);
-    HIAI_NDK_NNCompilation_Destroy(&compilation);
-    return aclRet;
+    return BuildAndLoadCompilation(compilation, modelId);
 }
 
 aclError aclmdlLoadFromMem(const void* model, size_t modelSize, uint32_t *modelId)
@@ -220,11 +230,7 @@ aclError aclmdlLoadFromMem(const void* model, size_t modelSize, uint32_t *modelI
     ACL_EXPECT_TRUE_R_WITH_LOG(gACLManager != nullptr, ACL_ERROR_INVALID_PARAM, "not init aclmanager");
     ACL_EXPECT_TRUE_R_WITH_LOG(model != nullptr && modelSize > 0, ACL_ERROR_INVALID_PARAM, "the model is nullptr");
     OH_NNCompilation *compilation = HIAI_NDK_NNCompilation_ConstructWithOfflineModelBuffer(model, modelSize);
-    auto ret = HIAI_NDK_NNCompilation_Build(compilation);
-    ACL_EXPECT_TRUE_R_WITH_LOG(ret != ACL_ERROR_FAILURE, ACL_ERROR_INVALID_PARAM, "build model failed");
-    auto aclRet = gACLManager->LoadModel(compilation, modelId);
-    HIAI_NDK_NNCompilation_Destroy(&compilation);
-    return aclRet;
+    return BuildAndLoadCompilation(compilation, modelId);
 }
 
 aclError aclmdlLoadWithConfig(const aclmdlConfigHandle *handle, uint32_t *modelId)
