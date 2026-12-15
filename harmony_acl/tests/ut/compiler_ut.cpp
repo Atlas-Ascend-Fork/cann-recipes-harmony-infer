@@ -19,6 +19,7 @@
 #include "neural_network_runtime/neural_network_runtime_type.h"
 #include "acl_manager.h"
 #include "utils/ir_option.h"
+#include "utils/string_utils.h"
 
 using namespace testing;
 using namespace hiai;
@@ -28,6 +29,14 @@ extern "C" size_t HMS_Test_GetNNTensorDestroyCount();
 std::vector<std::vector<int32_t>> HIAI_UT_GetInputTensorShapeSnapshots(const OH_NNCompilation *compilation);
 
 namespace Unittest::AscendclTest {
+static aclError BuildWithInputShape(ACLManager &manager, OH_NNCompilation *compilation, const std::string &shape)
+{
+    const std::map<AscendString, AscendString> options {
+        {ge::ir_option::INPUT_SHAPE, shape.c_str()}
+    };
+    return manager.BuildModel(compilation, options);
+}
+
 class CompilerUT : public testing::Test {
 public:
     void SetUp()
@@ -87,13 +96,35 @@ TEST_F(CompilerUT, input_shape_descriptors_follow_option_order)
     OH_NNCompilation *compilation = HIAI_NDK_NNCompilation_ConstructWithOfflineModelBuffer(&modelData, sizeof(modelData));
     ASSERT_NE(nullptr, compilation);
     ACLManager manager;
-    std::map<AscendString, AscendString> buildOptions {
-        {ge::ir_option::INPUT_SHAPE, optionShape.c_str()}
-    };
-    auto ret = manager.BuildModel(compilation, buildOptions);
-    ASSERT_EQ(ACL_SUCCESS, ret);
+    ASSERT_EQ(ACL_SUCCESS, BuildWithInputShape(manager, compilation, optionShape));
 
     EXPECT_EQ(expectedShapes, HIAI_UT_GetInputTensorShapeSnapshots(compilation));
+    HIAI_NDK_NNCompilation_Destroy(&compilation);
+}
+
+TEST_F(CompilerUT, input_shape_trims_ascii_spaces)
+{
+    EXPECT_EQ("", StringUtils::Trim(""));
+    EXPECT_EQ("", StringUtils::Trim("   "));
+    EXPECT_EQ("", StringUtils::Trim(" \t\v\f\r\n "));
+    EXPECT_EQ("input_0", StringUtils::Trim("  input_0  "));
+    EXPECT_EQ("a b", StringUtils::Trim(" a b "));
+
+    const std::vector<std::vector<int32_t>> expectedShapes {
+        {1, 3, 224, 224}, {1, 16, 112, 112}
+    };
+    const std::string optionShape =
+        " input_0_0 : 1 , 3 , 224 , 224 ; input_1_0 : 1 , 16 , 112 , 112 ";
+    char modelData = 0;
+    OH_NNCompilation *compilation = HIAI_NDK_NNCompilation_ConstructWithOfflineModelBuffer(&modelData, sizeof(modelData));
+    ASSERT_NE(nullptr, compilation);
+    ACLManager manager;
+    ASSERT_EQ(ACL_SUCCESS, BuildWithInputShape(manager, compilation, optionShape));
+    EXPECT_EQ(expectedShapes, HIAI_UT_GetInputTensorShapeSnapshots(compilation));
+
+    const std::string duplicateOptionShape =
+        " input_0_0 : 1, 3, 224, 224 ; input_0_0:1,3,224,224";
+    EXPECT_EQ(ACL_ERROR_FAILURE, BuildWithInputShape(manager, compilation, duplicateOptionShape));
     HIAI_NDK_NNCompilation_Destroy(&compilation);
 }
 

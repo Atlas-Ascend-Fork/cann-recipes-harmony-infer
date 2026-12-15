@@ -15,7 +15,7 @@
 #define UTILS_STRING_UTILS_H
 
 #include <string>
-#include <cctype>
+#include <vector>
 
 class StringUtils {
 public:
@@ -25,12 +25,13 @@ public:
             return str;
         }
 
-        auto start = str.find_first_not_of("\t\n\v\f\r");
+        static constexpr char WHITESPACE_CHARS[] = " \t\n\v\f\r";
+        auto start = str.find_first_not_of(WHITESPACE_CHARS);
         if (start == std::string::npos) {
             return "";
         }
 
-        auto end = str.find_last_not_of("\t\n\v\f\r");
+        auto end = str.find_last_not_of(WHITESPACE_CHARS);
         return str.substr(start, end - start + 1);
     }
 
