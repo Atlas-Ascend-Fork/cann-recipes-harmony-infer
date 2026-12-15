@@ -774,8 +774,8 @@ msopprof命令执行完毕后会有 **Profiling results saved in XXXX**的日志
 
 - 建议开发者使用如下接口或编程方式。
     - 兼容API；
-    - 若涉及特定领域扩展特性，在Device侧用[NPU_ARCH编译宏](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/cannkit-ascend910b-kirinx90)进行隔离，在Host侧用[SocVersion](https://gitcode.com/cann/asc-devkit/blob/master/docs/api/context/GetSocVersion.md)进行隔离；
+    - 若涉及特定领域扩展特性，在Device侧用[NPU_ARCH编译宏](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/cannkit-ascend910b-kirinx90)进行隔离，在Host侧用[SocVersion](https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/api/Utils-API/platform_info/PlatformAscendC/GetSocVersion.md)进行隔离；
     - 使用[Tiling模板编程](https://www.hiascend.com/document/detail/zh/canncommercial/83RC1/opdevg/Ascendcopdevg/atlas_ascendc_10_00025.html)。
 
 # 附录: Ascend C API列表
-详见[《Ascend C API列表》](https://gitcode.com/cann/asc-devkit/blob/master/docs/api/README.md)。
+详见[《Ascend C API列表》](https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/api/README.md)。
