@@ -47,7 +47,9 @@ RUN_MODE="sim"
 
 SHORT=v:,i:po:
 LONG=soc-version:,install-path:,prof,prof-output:,skip-build,skip-verify
-OPTS=$(getopt -a --options $SHORT --longoptions $LONG -- "$@")
+if ! OPTS=$(getopt -a --options "$SHORT" --longoptions "$LONG" -- "$@"); then
+    exit 2
+fi
 eval set -- "$OPTS"
 
 SOC_VERSION="Kirin9030"
