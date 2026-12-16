@@ -276,14 +276,11 @@ OH_NN_ReturnCode HIAIModelManager::GetResult(uint8_t* outputDat)
 
         OH_LOG_INFO(LOG_APP, "Tensor[%zu]: copying size=%zu to outputDat offset=%zu", i, tensorSize, offset);
         memcpy(outputDat + offset, static_cast<uint8_t*>(tensorData), tensorSize);
-        
-        OH_LOG_WARN(LOG_APP, "GetResult partially completed. this is %{public}d.", outputDat);
         offset += tensorSize;
     }
     if (hasFailure) {
         OH_LOG_WARN(LOG_APP, "GetResult partially completed. Total bytes copied=%zu. Some tensors failed to copy.", offset);
-        // 根据你自己的错误码规范，可替换为半成功的返回码
-        return OH_NN_SUCCESS; 
+        return OH_NN_FAILED;
     } else {
         OH_LOG_INFO(LOG_APP, "GetResult success. All tensors copied. Total bytes=%zu", offset);
         return OH_NN_SUCCESS;
