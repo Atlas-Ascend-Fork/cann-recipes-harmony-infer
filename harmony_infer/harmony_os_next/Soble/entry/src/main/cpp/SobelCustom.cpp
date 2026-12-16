@@ -36,103 +36,146 @@
 double cpuRunTime = 0.0;
 double npuRunTime = 0.0;
 
-static napi_value NAPI_Global_processImageWithSobel(napi_env env, napi_callback_info info)
+static bool ParseSobelInput(napi_env env, napi_callback_info info, uint8_t *&data, size_t &length,
+                            int32_t &width, int32_t &height)
 {
     // 参数解析 [buffer, width, height]
     size_t argc = 3;
-    napi_value args[3];
-    napi_value result;
-    
-    struct timeval start, end;
-    gettimeofday(&start, NULL);
-
-    napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    napi_value args[3] = {nullptr, nullptr, nullptr};
+    napi_status status = napi_get_cb_info(env, info, &argc, args, nullptr, nullptr);
+    if (status != napi_ok || argc < 3) {
+        napi_throw_type_error(env, nullptr, "Expected (Uint8Array buffer, number width, number height)");
+        return false;
+    }
 
     // 获取输入数据指针（BGRA_8888格式）
-
     napi_typedarray_type type;
-    size_t length;
-    void *data;
+    void *typedData = nullptr;
     napi_value arraybuffer;
-    napi_get_typedarray_info(env, args[0], &type, &length, &data, &arraybuffer, nullptr);
-    
-    if (type != napi_uint8_array) {
+    status = napi_get_typedarray_info(env, args[0], &type, &length, &typedData, &arraybuffer, nullptr);
+    if (status != napi_ok || type != napi_uint8_array || typedData == nullptr) {
         napi_throw_type_error(env, nullptr, "Expected a Uint8Array");
-        return nullptr;
+        return false;
     }
-
-    uint8_t *uint8_data = static_cast<uint8_t *>(data);
+    data = static_cast<uint8_t *>(typedData);
 
     // 解析宽高参数
-    int32_t width, height;
-    napi_get_value_int32(env, args[1], &width);
-    napi_get_value_int32(env, args[2], &height);
-    
-    // 创建输出缓冲区（与原图同尺寸）
+    status = napi_get_value_int32(env, args[1], &width);
+    if (status != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Expected width to be a number");
+        return false;
+    }
+    status = napi_get_value_int32(env, args[2], &height);
+    if (status != napi_ok) {
+        napi_throw_type_error(env, nullptr, "Expected height to be a number");
+        return false;
+    }
+    if (width <= 0 || height <= 0) {
+        napi_throw_range_error(env, nullptr, "Width and height must be positive");
+        return false;
+    }
+    return true;
+}
 
-    uint8_t* outputData;
-    napi_value outputBuffer;
-    napi_create_arraybuffer(env, length, (void**)&outputData, &outputBuffer);
-    
-    // 核心处理流程 
-    // 1. 转换到float32并灰度化（处理BGRA通道顺序）
-    float* grayData = new float[width * height];
-    for (int i = 0; i < width * height; ++i) {
-        const int pixelOffset = i * 4;
-        
+static void BgraToGray(const uint8_t *data, size_t pixelCount, std::vector<float> &grayData)
+{
+    for (size_t i = 0; i < pixelCount; ++i) {
+        const size_t pixelOffset = i * 4;
         // BGRA通道解析
-        const float b = uint8_data[pixelOffset] / 255.0f;// 通道0: B
-        const float g = uint8_data[pixelOffset + 1] / 255.0f; // 通道1:
-        const float r = uint8_data[pixelOffset + 2] / 255.0f; // 通道2: R
+        const float b = data[pixelOffset] / 255.0f;     // 通道0: B
+        const float g = data[pixelOffset + 1] / 255.0f; // 通道1: G
+        const float r = data[pixelOffset + 2] / 255.0f; // 通道2: R
         grayData[i] = 0.299f * r + 0.587f * g + 0.114f * b; // ITU-R BT.601标准
     }
+}
 
-    // 2. Sobel滤波计算
-    float* sobelX = new float[width * height]{0};
-    
-    float* sobelY = new float[width * height]{0};
-    const int edgeMargin = 1; // 边缘留白
-    for (int y = edgeMargin; y < height - edgeMargin; ++y) {
-        for (int x = edgeMargin; x < width - edgeMargin; ++x) {
-            const int center = y * width + x;
+static void SobelGradient(const std::vector<float> &grayData, size_t width, size_t height,
+                          std::vector<float> &sobelX, std::vector<float> &sobelY)
+{
+    const size_t edgeMargin = 1; // 边缘留白
+    for (size_t y = edgeMargin; y + edgeMargin < height; ++y) {
+        for (size_t x = edgeMargin; x + edgeMargin < width; ++x) {
+            const size_t center = y * width + x;
 
             // X方向梯度核 [-1 0 1; -2 0 2; -1 0 1]
-            sobelX[center] = 
+            sobelX[center] =
             -grayData[(y-1)*width + x-1] + grayData[(y-1)*width + x+1] +
             -2*grayData[y*width + x-1]   + 2*grayData[y*width + x+1] +
             -grayData[(y+1)*width + x-1] + grayData[(y+1)*width + x+1];
 
             // Y方向梯度核 [-1 -2 -1; 0 0 0; 1 2 1]
-            sobelY[center] = 
+            sobelY[center] =
             -grayData[(y-1)*width + x-1] - 2*grayData[(y-1)*width + x] - grayData[(y-1)*width + x+1] +
             grayData[(y+1)*width + x-1]  + 2*grayData[(y+1)*width + x] + grayData[(y+1)*width + x+1];
         }
     }
-    
-    // 3. 曼哈顿距离融合与结果归一化
+}
+
+static void FuseSobel(const std::vector<float> &sobelX, const std::vector<float> &sobelY,
+                      uint8_t *outputData, size_t pixelCount)
+{
     const float intensityScale = 0.3f; // 边缘强度调节系数
-    for (int i = 0; i < width * height; ++i) {
+    for (size_t i = 0; i < pixelCount; ++i) {
         // 计算边缘强度
         float edgeValue = fabs(sobelX[i]) + fabs(sobelY[i]);
         edgeValue = fminf(edgeValue * intensityScale, 1.0f); // 限制最大值
 
         // 转换回BGRA_8888格式
         const uint8_t value = static_cast<uint8_t>(edgeValue * 255);
-        const int pixelOffset = i * 4;
+        const size_t pixelOffset = i * 4;
         outputData[pixelOffset] = value;      // 通道0: B
         outputData[pixelOffset + 1] = value;  // 通道1: G
         outputData[pixelOffset + 2] = value;  // 通道2: R
         outputData[pixelOffset + 3] = 255;    // 通道3: Alpha（不透明）
     }
-  
-    // 内存清理
-    delete[] grayData;
-    delete[] sobelX;
-    delete[] sobelY;
+}
 
-    napi_create_typedarray(env, napi_uint8_array, length, outputBuffer, 0, &result);
+static napi_value NAPI_Global_processImageWithSobel(napi_env env, napi_callback_info info)
+{
+    struct timeval start, end;
+    gettimeofday(&start, NULL);
+
+    uint8_t *uint8Data = nullptr;
+    size_t length = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+    if (!ParseSobelInput(env, info, uint8Data, length, width, height)) {
+        return nullptr;
+    }
+
+    // BGRA_8888 每像素 4 字节；用 size_t 校验，避免 int32 乘法溢出后越界
+    const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+    if (pixelCount > length / 4) {
+        napi_throw_range_error(env, nullptr, "Input buffer is too small for the given width and height");
+        return nullptr;
+    }
+    const size_t outBytes = pixelCount * 4;
+
+    // 创建输出缓冲区（与原图同尺寸）
+    uint8_t *outputData = nullptr;
+    napi_value outputBuffer = nullptr;
+    napi_status status = napi_create_arraybuffer(env, outBytes, (void **)&outputData, &outputBuffer);
+    if (status != napi_ok || outputData == nullptr) {
+        napi_throw_error(env, nullptr, "Failed to allocate output buffer");
+        return nullptr;
+    }
+
+    std::vector<float> grayData(pixelCount);
+    BgraToGray(uint8Data, pixelCount, grayData);
+
+    std::vector<float> sobelX(pixelCount, 0.0f);
+    std::vector<float> sobelY(pixelCount, 0.0f);
+    SobelGradient(grayData, static_cast<size_t>(width), static_cast<size_t>(height), sobelX, sobelY);
+    FuseSobel(sobelX, sobelY, outputData, pixelCount);
+
+    napi_value result = nullptr;
+    status = napi_create_typedarray(env, napi_uint8_array, outBytes, outputBuffer, 0, &result);
+    if (status != napi_ok) {
+        napi_throw_error(env, nullptr, "Failed to create output typed array");
+        return nullptr;
+    }
     gettimeofday(&end, NULL);
-    
+
     cpuRunTime = (end.tv_sec - start.tv_sec) * 1000000.0 + (end.tv_usec - start.tv_usec);
     cpuRunTime = cpuRunTime/1000;
     return result;
