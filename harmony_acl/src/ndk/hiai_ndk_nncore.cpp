@@ -94,11 +94,14 @@ aclError HIAI_NDK_NNCompilation_ExportCacheToBuffer(OH_NNCompilation* nnCompilat
 
 void HIAI_NDK_NNCompilation_Destroy(OH_NNCompilation** compilation)
 {
+    if (compilation == nullptr || *compilation == nullptr) {
+        return;
+    }
     auto DestroyFunc = reinterpret_cast<decltype(OH_NNCompilation_Destroy)*>(
         NDKProxy::GetSymbol("OH_NNCompilation_Destroy"));
     if (DestroyFunc != nullptr) {
         DestroyFunc(compilation);
-        compilation = nullptr;
+        *compilation = nullptr;
     }
 }
 
@@ -253,15 +256,16 @@ aclError HIAI_NDK_NNExecutor_GetOutputCount(const OH_NNExecutor* executor, size_
 
 void HIAI_NDK_NNExecutor_Destroy(OH_NNExecutor** executor)
 {
-    if (executor != nullptr)
+    if (executor == nullptr || *executor == nullptr)
     {
-        auto executorDestroyFunc = reinterpret_cast<decltype(OH_NNExecutor_Destroy)*>(
-            NDKProxy::GetSymbol("OH_NNExecutor_Destroy"));
-        if (executorDestroyFunc != nullptr)
-        {
-            executorDestroyFunc(executor);
-            executor = nullptr;
-        }
+        return;
+    }
+    auto executorDestroyFunc = reinterpret_cast<decltype(OH_NNExecutor_Destroy)*>(
+        NDKProxy::GetSymbol("OH_NNExecutor_Destroy"));
+    if (executorDestroyFunc != nullptr)
+    {
+        executorDestroyFunc(executor);
+        *executor = nullptr;
     }
 }
 
@@ -317,13 +321,17 @@ aclError HIAI_NDK_NNDevice_GetName(size_t deviceID, const char** name)
 
 void HIAI_NDK_NNTensorDesc_Destroy(NN_TensorDesc** TensorDesc)
 {
+    if (TensorDesc == nullptr || *TensorDesc == nullptr)
+    {
+        return;
+    }
 
     auto TensorDescDestroyFunc = reinterpret_cast<decltype(OH_NNTensorDesc_Destroy)*>(
         NDKProxy::GetSymbol("OH_NNTensorDesc_Destroy"));
     if (TensorDescDestroyFunc != nullptr)
     {
         TensorDescDestroyFunc(TensorDesc);
-        TensorDesc = nullptr;
+        *TensorDesc = nullptr;
     }
 }
 
@@ -405,12 +413,16 @@ NN_Tensor* HIAI_NDK_NNTensor_CreateWithFd(NN_TensorDesc* tensorDesc, int fd, siz
 
 void HIAI_NDK_NNTensor_Destroy(NN_Tensor** nnTensor)
 {
+    if (nnTensor == nullptr || *nnTensor == nullptr)
+    {
+        return;
+    }
     auto destroyNNTensorFunc = reinterpret_cast<decltype(OH_NNTensor_Destroy)*>(
         NDKProxy::GetSymbol("OH_NNTensor_Destroy"));
     if (destroyNNTensorFunc != nullptr)
     {
         destroyNNTensorFunc(nnTensor);
-        nnTensor = nullptr;
+        *nnTensor = nullptr;
     }
 }
 

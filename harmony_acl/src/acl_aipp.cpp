@@ -451,8 +451,8 @@ aclError aclmdlSetAIPPScfParams(aclmdlAIPP *aippParmsSet, int8_t scfSwitch, int3
         ACL_LOGE("scf input size should be equal to source image size");
         return ACL_ERROR_INVALID_PARAM;
     }
-    if (scfInputSizeH / scfOutputSizeW > SCF_SIZE_MAX || scfInputSizeW / scfOutputSizeW > SCF_SIZE_MAX ||
-        scfOutputSizeW / scfInputSizeH > SCF_SIZE_MAX || scfOutputSizeW / scfInputSizeW > SCF_SIZE_MAX) {
+    if (scfInputSizeH / scfOutputSizeH > SCF_SIZE_MAX || scfInputSizeW / scfOutputSizeW > SCF_SIZE_MAX ||
+        scfOutputSizeH / scfInputSizeH > SCF_SIZE_MAX || scfOutputSizeW / scfInputSizeW > SCF_SIZE_MAX) {
         ACL_LOGE("resize factor is too larger");
         return ACL_ERROR_INVALID_PARAM;
     }
@@ -488,7 +488,8 @@ aclError aclmdlSetAIPPCropParams(aclmdlAIPP *aippParmsSet, int8_t cropSwitch, in
                 return ACL_ERROR_INVALID_PARAM;
             }
         }
-        if (cropStartPosW < IMAGE_SIZE_MIN || cropStartPosH < IMAGE_SIZE_MIN || cropStartPosW > IMAGE_SIZE_MAX || cropStartPosH > IMAGE_SIZE_MAX) {
+        if (cropStartPosW < 0 || cropStartPosH < 0 ||
+            cropStartPosW > IMAGE_SIZE_MAX || cropStartPosH > IMAGE_SIZE_MAX) {
              ACL_LOGE("invalid cropStartPosW or cropStartPosH, too larger or too smaller");
              return ACL_ERROR_INVALID_PARAM;
         }
@@ -589,6 +590,7 @@ aclError aclmdlSetAIPPPixelVarReci(aclmdlAIPP *aippParmsSet, float dtcPixelVarRe
     auto reciprocal = [](float x) -> float {
         if (x == 0.0) {
             ACL_LOGE("dtcPixelVarReciChn value should not be zero to avoid division by zero");
+            return 0.0F;
         }
         return 1.0 / x;
     };
@@ -613,9 +615,17 @@ aclError aclmdlSetAIPPPixelVarReci(aclmdlAIPP *aippParmsSet, float dtcPixelVarRe
 }
 aclError aclmdlGetAippDataSize(uint64_t batchSize, size_t *size)
 {
+    ACL_EXPECT_TRUE_R_WITH_LOG(size != nullptr, ACL_ERROR_INVALID_PARAM,
+        "the size to get aipp data size is nullptr");
     HiAI_AippParam* aippParam = HIAI_NDK_HiAIAippParam_Create(static_cast<uint32_t>(batchSize));
+    ACL_EXPECT_TRUE_R_WITH_LOG(aippParam != nullptr, ACL_ERROR_INVALID_PARAM,
+        "create aippParam failed");
     uint32_t aippSize = HIAI_NDK_HiAIAippParam_GetDataSize(aippParam);
-    ACL_EXPECT_TRUE_R_WITH_LOG(aippSize != 0, ACL_ERROR_INVALID_PARAM, "the aipp size is 0");
+    if (aippSize == 0) {
+        HIAI_NDK_HiAIAippParam_Destroy(&aippParam);
+        ACL_LOGE("the aipp size is 0");
+        return ACL_ERROR_INVALID_PARAM;
+    }
     HIAI_NDK_HiAIAippParam_Destroy(&aippParam);
     aippParam = nullptr;
     *size = aippSize;

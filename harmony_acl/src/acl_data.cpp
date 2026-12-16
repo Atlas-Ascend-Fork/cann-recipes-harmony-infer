@@ -41,6 +41,6 @@ void* aclGetDataBufferAddr(const aclDataBuffer* dataBuffer)
 
 size_t aclGetDataBufferSizeV2(const aclDataBuffer *dataBuffer)
 {
-    ACL_EXPECT_NOT_NULL(dataBuffer);
+    ACL_EXPECT_NOT_NULL_R(dataBuffer, 0);
     return static_cast<size_t>(dataBuffer->size);
 }

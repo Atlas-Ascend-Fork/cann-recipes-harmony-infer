@@ -41,13 +41,28 @@ uint32_t GetMatMulCommArgs(gert::TilingContext* context, MatMulArgs &commonArgs)
     constexpr int64_t DIM_OFFSET_ONE = 1;
     constexpr int64_t DIM_OFFSET_TWO = 2;
 
-    commonArgs.aType = context->GetInputDesc(0)->GetDataType() == ge::DT_FLOAT ? ge::DT_FLOAT16 : context->GetInputDesc(0)->GetDataType();
-    commonArgs.bType = context->GetInputDesc(1)->GetDataType();
-    commonArgs.cType = context->GetOutputDesc(0)->GetDataType();
+    const gert::CompileTimeTensorDesc* inputDesc0 = context->GetInputDesc(0);
+    const gert::CompileTimeTensorDesc* inputDesc1 = context->GetInputDesc(1);
+    const gert::CompileTimeTensorDesc* outputDesc0 = context->GetOutputDesc(0);
+    const gert::StorageShape* inputShape0 = context->GetInputShape(0);
+    const gert::RuntimeAttrs* attrs = context->GetAttrs();
+    if (inputDesc0 == nullptr || inputDesc1 == nullptr || outputDesc0 == nullptr ||
+        inputShape0 == nullptr || attrs == nullptr) {
+        printf("GetMatMulCommArgs: null input/output desc, shape or attrs\n");
+        return ge::GRAPH_FAILED;
+    }
+
+    commonArgs.aType = inputDesc0->GetDataType() == ge::DT_FLOAT ? ge::DT_FLOAT16 : inputDesc0->GetDataType();
+    commonArgs.bType = inputDesc1->GetDataType();
+    commonArgs.cType = outputDesc0->GetDataType();
     printf("DoOpTiling GetMatMulCommArgs aType[%d], bType[%d], cType[%d]\n", commonArgs.aType, commonArgs.bType, commonArgs.cType);
 
-    auto shapeA = context->GetInputShape(0)->GetStorageShape();
+    const gert::Shape& shapeA = inputShape0->GetStorageShape();
     int64_t dimsASize = shapeA.GetDimNum();
+    if (dimsASize < DIM_OFFSET_TWO) {
+        printf("GetMatMulCommArgs: invalid input a rank[%ld], should >= 2\n", dimsASize);
+        return ge::GRAPH_FAILED;
+    }
 
     commonArgs.origM = shapeA.GetDim(dimsASize - DIM_OFFSET_TWO);
     commonArgs.origK = shapeA.GetDim(dimsASize - DIM_OFFSET_ONE);
@@ -57,15 +72,14 @@ uint32_t GetMatMulCommArgs(gert::TilingContext* context, MatMulArgs &commonArgs)
     }
 
     std::vector<int64_t> shapeB;
-    const gert::RuntimeAttrs* attrs = context->GetAttrs();
     const auto* negative_slope4 = attrs->GetListInt(0);
-    if (negative_slope4 == nullptr) {
-        printf("get attr negative_slope4 failed");
-    } else {
-        size_t size = negative_slope4->GetSize();
-        for (size_t i = 0; i < size; i++) {
-            shapeB.push_back(*(negative_slope4->GetData() + i));
-        }
+    if (negative_slope4 == nullptr || negative_slope4->GetSize() < static_cast<size_t>(DIM_OFFSET_TWO)) {
+        printf("GetMatMulCommArgs: get attr input1_shape failed or too short\n");
+        return ge::GRAPH_FAILED;
+    }
+    size_t size = negative_slope4->GetSize();
+    for (size_t i = 0; i < size; i++) {
+        shapeB.push_back(*(negative_slope4->GetData() + i));
     }
     int64_t dimsBSize = shapeB.size();
 
@@ -90,11 +104,22 @@ uint32_t GetMatMulCommArgs(gert::TilingContext* context, MatMulArgs &commonArgs)
 uint32_t GetTilingKey(gert::TilingContext* context, MatMulArgs commonArgs)
 {
     uint32_t bCount = commonArgs.origN * commonArgs.origK;
-    uint32_t bSize = context->GetInputTensor(1)->GetSize();
+    auto* inputTensor1 = context->GetInputTensor(1);
+    if (inputTensor1 == nullptr) {
+        printf("GetTilingKey: get input tensor 1 failed\n");
+        return UINT32_MAX;
+    }
+    uint32_t bSize = inputTensor1->GetSize();
     if (bSize == 1){
-        auto shapeA = context->GetInputShape(1)->GetStorageShape();
+        const gert::StorageShape* inputShape1 = context->GetInputShape(1);
+        const gert::CompileTimeTensorDesc* inputDesc1 = context->GetInputDesc(1);
+        if (inputShape1 == nullptr || inputDesc1 == nullptr) {
+            printf("GetTilingKey: get input shape/desc 1 failed\n");
+            return UINT32_MAX;
+        }
+        const gert::Shape& shapeA = inputShape1->GetStorageShape();
         int64_t dim = shapeA.GetDim(0);
-        bSize = GetGeDataTypeSize(context->GetInputDesc(1)->GetDataType()) * dim;
+        bSize = GetGeDataTypeSize(inputDesc1->GetDataType()) * dim;
     }
     constexpr uint8_t uint8BitCount = 8;
     uint32_t bitPerNum = bSize * uint8BitCount / bCount;
@@ -243,7 +268,9 @@ uint32_t DoOpTiling(gert::TilingContext* context, QuantMatmulTilingData &tilingD
     uint32_t blockDim = ascendcPlatform.GetCoreNumAic();
 
     MatMulArgs commonArgs;
-    GetMatMulCommArgs(context, commonArgs);
+    if (GetMatMulCommArgs(context, commonArgs) != ge::GRAPH_SUCCESS) {
+        return ge::GRAPH_FAILED;
+    }
 
     matmul_tiling::MultiCoreMatmulTiling cubeTiling(ascendcPlatform);
 
@@ -272,15 +299,25 @@ uint32_t DoOpTiling(gert::TilingContext* context, QuantMatmulTilingData &tilingD
 
 static ge::graphStatus TilingFunc(gert::TilingContext* context)
 {
+    if (context == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     QuantMatmulTilingData tiling;
     if (DoOpTiling(context, tiling) != ge::GRAPH_SUCCESS) {
         return ge::GRAPH_FAILED;
     }
 
-    tiling.SaveToBuffer(context->GetRawTilingData()->GetData(), context->GetRawTilingData()->GetCapacity());
-    context->GetRawTilingData()->SetDataSize(tiling.GetDataSize());
+    gert::TilingData* rawTiling = context->GetRawTilingData();
+    if (rawTiling == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
+    tiling.SaveToBuffer(rawTiling->GetData(), rawTiling->GetCapacity());
+    rawTiling->SetDataSize(tiling.GetDataSize());
 
-    size_t *currentWorkspace = context->GetWorkspaceSizes(1);
+    size_t* currentWorkspace = context->GetWorkspaceSizes(1);
+    if (currentWorkspace == nullptr) {
+        return ge::GRAPH_FAILED;
+    }
     currentWorkspace[0] = 0;
 
     return ge::GRAPH_SUCCESS;
@@ -294,34 +331,24 @@ static ge::graphStatus InferShape(gert::InferShapeContext* context)
     const gert::Shape* x1_shape = context->GetInputShape(0);
     gert::Shape* y_shape = context->GetOutputShape(0);
     const gert::RuntimeAttrs* attrs = context->GetAttrs();
-    const auto* negative_slope4 = attrs->GetListInt(0);
-    if (negative_slope4 == nullptr) {
-        printf("get attr negative_slope4 failed");
-    } else {
-        size_t size = negative_slope4->GetSize();
-        y_shape->SetDimNum(size);
-        for (size_t i = 0; i < size; i++) {
-            y_shape->SetDim(i, *(negative_slope4->GetData() + i));
-        }
+    if (x1_shape == nullptr || y_shape == nullptr || attrs == nullptr) {
+        return GRAPH_FAILED;
     }
 
-    std::vector<int64_t> shapeValues;
-    shapeValues.reserve(x1_shape->GetDimNum() + y_shape->GetDimNum());
-
-    for (size_t i = 0; i < x1_shape->GetDimNum(); ++i) {
-        shapeValues.push_back(x1_shape->GetDim(i));
+    // 输出 = 输入 shape，仅把最后一维 K 换成 N（input1_shape 的最后一维）
+    //   [.., M, K] × [K, N] -> [.., M, N]，与 GetMatMulCommArgs/Tiling 保持一致
+    size_t rankA = x1_shape->GetDimNum();
+    const auto* input1Shape = attrs->GetListInt(0);
+    if (input1Shape == nullptr || input1Shape->GetSize() < 2 || rankA < 2) {
+        return GRAPH_FAILED;
     }
+    int64_t n = input1Shape->GetData()[input1Shape->GetSize() - 1];
 
-    for (size_t i = 0; i < y_shape->GetDimNum(); ++i) {
-        shapeValues.push_back(y_shape->GetDim(i));
+    y_shape->SetDimNum(rankA);
+    for (size_t i = 0; i + 1 < rankA; ++i) {
+        y_shape->SetDim(i, x1_shape->GetDim(i));
     }
-
-    if (!shapeValues.empty()) {
-        int64_t firstValue = shapeValues[0];
-        int64_t fourthValue = shapeValues[3];
-
-        *y_shape = gert::Shape({firstValue, fourthValue});
-    }
+    y_shape->SetDim(rankA - 1, n);
     return GRAPH_SUCCESS;
 }
 static ge::graphStatus InferDataType(gert::InferDataTypeContext* context)

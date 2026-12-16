@@ -29,12 +29,16 @@ HiAI_AippParam* HIAI_NDK_HiAIAippParam_Create(uint32_t batchNum)
 
 void HIAI_NDK_HiAIAippParam_Destroy(HiAI_AippParam** aippParam)
 {
+    if (aippParam == nullptr || *aippParam == nullptr)
+    {
+        return;
+    }
     auto destroyAippParamFunc = reinterpret_cast<decltype(HMS_HiAIAippParam_Destroy)*>(
         NDKProxy::GetSymbol("HMS_HiAIAippParam_Destroy"));
     ACL_EXPECT_NOT_NULL_VOID(destroyAippParamFunc);
 
     destroyAippParamFunc(aippParam);
-    aippParam = nullptr;
+    *aippParam = nullptr;
 }
 
 void* HIAI_NDK_HiAIAippParam_GetData(HiAI_AippParam* aippParam)

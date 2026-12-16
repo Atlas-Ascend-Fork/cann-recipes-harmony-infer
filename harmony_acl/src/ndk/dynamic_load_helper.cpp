@@ -27,7 +27,7 @@ DynamicLoadHelper::DynamicLoadHelper()
 
 DynamicLoadHelper::~DynamicLoadHelper()
 {
-    handle_ = nullptr;
+    Deinit();
 }
 
 bool DynamicLoadHelper::Init(const std::string &file, bool isNeedClose)
@@ -42,8 +42,12 @@ bool DynamicLoadHelper::Init(const std::string &file, bool isNeedClose)
         ACL_LOGE("file is empty");
         return false;
     }
+    if (file.length() >= PATH_MAX) {
+        ACL_LOGE("file path too long");
+        return false;
+    }
     char path[PATH_MAX] = {0x00};
-    if (file.find("/") == std::string::npos || file.find("\\") == std::string::npos) {
+    if (file.find("/") == std::string::npos && file.find("\\") == std::string::npos) {
         if (strncpy(path, file.c_str(), PATH_MAX) != path) {
             ACL_LOGE("invalid file");
             return false;
@@ -70,13 +74,13 @@ bool DynamicLoadHelper::Init(const std::string &file, bool isNeedClose)
 void DynamicLoadHelper::Deinit()
 {
     std::lock_guard<std::mutex> lock(funcMapMutex_);
-    if (handle_ == nullptr) {
-        return;
+    if (handle_ != nullptr) {
+        if (isNeedClose_ && dlclose(handle_) != 0) {
+            ACL_LOGE("dlclose failed.");
+        }
+        handle_ = nullptr;
     }
-    if (isNeedClose_ && dlclose(handle_) != 0) {
-        ACL_LOGE("dlclose failed.");
-    }
-    handle_ = nullptr;
+    funcMap_.clear();
 }
 
 bool DynamicLoadHelper::IsValid()

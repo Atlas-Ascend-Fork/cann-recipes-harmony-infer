@@ -73,6 +73,11 @@ public:
 
         for (uint32_t i = 0; i < this->numIndices; ++i) {
             int32_t idx = idxLocal.GetValue(i);
+            // 负数或 >= vocab 的非法下标：不读 UB/GM；y 第 i 行写全 0（不是查第 0 行）
+            if (idx < 0 || static_cast<uint32_t>(idx) >= this->vocab) {
+                WriteZeroRow(i);
+                continue;
+            }
             half s = scaleLocal.GetValue(idx);
             // dav_l310(kirin9020) 不允许标量 half 算术：取负在 float 上做再转回 half
             half negZ = static_cast<half>(-static_cast<float>(zpLocal.GetValue(idx)));
@@ -116,6 +121,18 @@ private:
         AscendC::Adds(calc, calc, negZ, this->embDim);     // q - zp
         AscendC::LocalTensor<half> out = outQueueRow.AllocTensor<half>();
         AscendC::Muls(out, calc, s, this->embDim);          // (q - zp) * scale
+        outQueueRow.EnQue<half>(out);
+
+        out = outQueueRow.DeQue<half>();
+        AscendC::DataCopy(yGm[(uint64_t)i * this->embDim], out, this->embDim);
+        outQueueRow.FreeTensor(out);
+    }
+
+    // 非法下标时把输出第 i 行写全 0，保证 y 每行都有确定值
+    __aicore__ inline void WriteZeroRow(uint32_t i)
+    {
+        AscendC::LocalTensor<half> out = outQueueRow.AllocTensor<half>();
+        AscendC::Duplicate(out, static_cast<half>(0), this->embDim);
         outQueueRow.EnQue<half>(out);
 
         out = outQueueRow.DeQue<half>();
