@@ -41,7 +41,7 @@ else
   export ASCEND_HOME_PATH=$BASE_LIBS_PATH
 fi
 echo "using ASCEND_HOME_PATH: $ASCEND_HOME_PATH"
-script_path=$(realpath $(dirname $0))
+script_path=$(realpath -- "$(dirname -- "$0")")
 
 BUILD_DIR="build_out"
 HOST_NATIVE_DIR="host_native_tiling"
