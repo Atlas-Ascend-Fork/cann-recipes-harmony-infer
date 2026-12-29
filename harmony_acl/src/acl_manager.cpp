@@ -13,6 +13,10 @@
 
 #include "acl_manager.h"
 
+#include <cctype>
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include <type_traits>
 #include <string>
 #include <utility>
@@ -230,6 +234,26 @@ aclError WriteBufferToFile(const void* data, uint32_t size, const char* file)
     return ACL_SUCCESS;
 }
 
+static bool ParsePositiveInt32Dim(const std::string& shapeValueStr, int32_t& out)
+{
+    const std::string trimmed = StringUtils::Trim(shapeValueStr);
+    if (trimmed.empty() || !std::isdigit(static_cast<unsigned char>(trimmed[0])))
+    {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    constexpr int decimalBase = 10;
+    const long long parsed = std::strtoll(trimmed.c_str(), &end, decimalBase);
+    if (errno == ERANGE || end == trimmed.c_str() || *end != '\0' ||
+        parsed <= 0 || parsed > std::numeric_limits<int32_t>::max())
+    {
+        return false;
+    }
+    out = static_cast<int32_t>(parsed);
+    return true;
+}
+
 aclError ParseInputShape(const string& inputShape, std::vector<std::pair<string, std::vector<int32_t>>>& shapeList)
 {
     std::vector<string> shapeVec = StringUtils::Split(inputShape, ';');
@@ -251,18 +275,11 @@ aclError ParseInputShape(const string& inputShape, std::vector<std::pair<string,
         std::vector<int32_t> shapeValues;
         for (auto& shapeValueStr : shapeValueStrs)
         {
-            if (shapeValueStr.find('.') != std::string::npos)
+            int32_t result = 0;
+            if (!ParsePositiveInt32Dim(shapeValueStr, result))
             {
-                ACL_LOGE("Invalid parameter for input shape: %s ,expect int, but value = %s", shape.c_str(),
-                    shapeValueStr.c_str());
-                return ACL_ERROR_FAILURE;
-            }
-            long lresult = strtol((StringUtils::Trim(shapeValueStr)).c_str(), nullptr, 0);
-            int32_t result = lresult;
-            if (result <= 0)
-            {
-                ACL_LOGE("Invalid parameter for input shape: %s ,expect positive integer , but value = %d",
-                    shape.c_str(), result);
+                ACL_LOGE("Invalid parameter for input shape: %s, expect positive int32, but value = %s",
+                    shape.c_str(), shapeValueStr.c_str());
                 return ACL_ERROR_FAILURE;
             }
             shapeValues.push_back(result);
